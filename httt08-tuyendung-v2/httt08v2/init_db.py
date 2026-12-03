@@ -1,4 +1,4 @@
-"""Chạy: python init_db.py  -> tạo bảng + tài khoản admin (không có dữ liệu mẫu)."""
+"""Chạy: python init_db.py  -> tạo bảng + tài khoản admin."""
 from database import init_db, DB, IS_PG
 
 init_db()

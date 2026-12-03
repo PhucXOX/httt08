@@ -14,6 +14,7 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'dev-change-this-secret-before-deployment')
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024
 STATUSES = ['Đã nộp', 'Đang xem xét', 'Mời phỏng vấn', 'Đạt', 'Không đạt']
+STATUS_SUBMITTED, STATUS_REJECTED = STATUSES[0], STATUSES[4]
 from database import db, init_db, IntegrityError
 
 def login_required(role=None):
@@ -194,6 +195,34 @@ def update_application(app_id):
             except ValueError: abort(400)
         con.execute('UPDATE applications SET status=?,interview_at=?,interview_location=?,result_note=? WHERE id=?',(status,interview or None,request.form.get('interview_location','').strip(),request.form.get('result_note','').strip(),app_id))
     flash('Đã cập nhật hồ sơ và kết quả.', 'success')
+    return redirect(url_for('applicants',job_id=row['job_id']))
+
+@app.route('/applications/<int:app_id>/withdraw',methods=['POST'])
+@login_required('candidate')
+def withdraw_application(app_id):
+    with db() as con:
+        # Kiểm tra trạng thái và xóa trong CÙNG một câu lệnh: nếu nhà tuyển dụng vừa chuyển sang "Đang xem xét" thì không xóa được
+        deleted=con.execute('DELETE FROM applications WHERE id=? AND candidate_id=? AND status=?',(app_id,session['uid'],STATUS_SUBMITTED)).rowcount
+        mine=None if deleted else con.execute('SELECT id FROM applications WHERE id=? AND candidate_id=?',(app_id,session['uid'])).fetchone()
+    if deleted:
+        flash('Đã thu hồi hồ sơ ứng tuyển. Bạn có thể ứng tuyển lại.', 'success')
+    elif mine:
+        flash('Không thể thu hồi: nhà tuyển dụng đã bắt đầu xem xét hồ sơ này.', 'warning')
+    else:
+        abort(404)
+    return redirect(url_for('dashboard'))
+
+@app.route('/applications/<int:app_id>/delete',methods=['POST'])
+@login_required('employer')
+def delete_application(app_id):
+    with db() as con:
+        row=con.execute('SELECT applications.id,applications.job_id FROM applications JOIN jobs ON jobs.id=applications.job_id WHERE applications.id=? AND jobs.employer_id=?',(app_id,session['uid'])).fetchone()
+        if not row: abort(404)
+        deleted=con.execute('DELETE FROM applications WHERE id=? AND status=?',(app_id,STATUS_REJECTED)).rowcount
+    if deleted:
+        flash('Đã xóa hồ sơ không đạt.', 'success')
+    else:
+        flash('Chỉ xóa được hồ sơ có trạng thái "Không đạt".', 'warning')
     return redirect(url_for('applicants',job_id=row['job_id']))
 
 @app.route('/applications/<int:app_id>/cv')
